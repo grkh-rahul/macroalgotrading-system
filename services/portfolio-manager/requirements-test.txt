@@ -1,0 +1,4 @@
+# Test dependencies for portfolio-manager
+pytest==7.4.3
+pytest-mock==3.12.0
+fakeredis==2.20.0

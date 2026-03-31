@@ -1,0 +1,146 @@
+version: "3.9"
+
+services:
+
+  redis-broker:
+    image: redis:7-alpine
+    container_name: redis-broker
+    restart: unless-stopped
+    ports:
+      - "6379:6379"
+    command: >
+      redis-server
+      --maxmemory 512mb
+      --maxmemory-policy allkeys-lru
+      --save 60 1
+      --appendonly yes
+    volumes:
+      - redis-data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 5
+    networks:
+      - trading-net
+
+  data-ingestor:
+    build:
+      context: ./services/data-ingestor
+    container_name: data-ingestor
+    restart: unless-stopped
+    depends_on:
+      redis-broker:
+        condition: service_healthy
+    environment:
+      REDIS_HOST: redis-broker
+      REDIS_PORT: 6379
+      TOKENS_CONFIG: ${TOKENS_CONFIG:-BTCUSDT:4h|ETHUSDT:4h}
+      BINANCE_API_KEY: ${BINANCE_API_KEY}
+      BINANCE_SECRET_KEY: ${BINANCE_SECRET_KEY}
+      BINANCE_TESTNET: ${BINANCE_TESTNET:-true}
+    networks:
+      - trading-net
+    logging:
+      driver: json-file
+      options: {max-size: "50m", max-file: "5"}
+
+  strategy-engine:
+    build:
+      context: ./services/strategy-engine
+    container_name: strategy-engine
+    restart: unless-stopped
+    depends_on:
+      redis-broker:
+        condition: service_healthy
+      data-ingestor:
+        condition: service_started
+    environment:
+      REDIS_HOST: redis-broker
+      REDIS_PORT: 6379
+    networks:
+      - trading-net
+    logging:
+      driver: json-file
+      options: {max-size: "50m", max-file: "5"}
+
+  exchange-gateway:
+    build:
+      context: ./services/exchange-gateway
+    container_name: exchange-gateway
+    restart: unless-stopped
+    depends_on:
+      redis-broker:
+        condition: service_healthy
+    environment:
+      REDIS_HOST:         redis-broker
+      REDIS_PORT:         "6379"
+      BINANCE_API_KEY:    ${BINANCE_API_KEY}
+      BINANCE_SECRET_KEY: ${BINANCE_SECRET_KEY}
+      BINANCE_TESTNET:    ${BINANCE_TESTNET:-true}
+      MAX_API_RETRIES:    ${MAX_API_RETRIES:-3}
+      ORDER_FILL_TIMEOUT_S: ${ORDER_FILL_TIMEOUT_S:-30}
+    healthcheck:
+      test: ["CMD-SHELL", "redis-cli -h redis-broker get eg:heartbeat | grep -q 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 15s
+    networks:
+      - trading-net
+    logging:
+      driver: json-file
+      options: {max-size: "50m", max-file: "5"}
+
+  portfolio-manager:
+    build:
+      context: ./services/portfolio-manager
+    container_name: portfolio-manager
+    restart: unless-stopped
+    depends_on:
+      redis-broker:
+        condition: service_healthy
+      exchange-gateway:
+        condition: service_healthy
+    environment:
+      REDIS_HOST:                   redis-broker
+      REDIS_PORT:                   "6379"
+      INITIAL_CAPITAL:              ${INITIAL_CAPITAL:-10000}
+      ALLOC_EMA_CROSSOVER_V1:       ${ALLOC_EMA_CROSSOVER_V1:-0.40}
+      ALLOC_RESERVE:                ${ALLOC_RESERVE:-0.10}
+      MODE_EMA_BTC_4H:              ${MODE_EMA_BTC_4H:-BOTH}
+      RISK_EMA_BTC_4H:              ${RISK_EMA_BTC_4H:-1.0}
+      MAXPOS_EMA_BTC_4H:            ${MAXPOS_EMA_BTC_4H:-1}
+      EN_EMA_BTC_4H:                ${EN_EMA_BTC_4H:-true}
+      MODE_EMA_ETH_4H:              ${MODE_EMA_ETH_4H:-LONG_ONLY}
+      RISK_EMA_ETH_4H:              ${RISK_EMA_ETH_4H:-1.0}
+      MAXPOS_EMA_ETH_4H:            ${MAXPOS_EMA_ETH_4H:-1}
+      EN_EMA_ETH_4H:                ${EN_EMA_ETH_4H:-true}
+      LEV_BTCUSDT:                  ${LEV_BTCUSDT:-10}
+      LEV_ETHUSDT:                  ${LEV_ETHUSDT:-10}
+      MAX_CONSECUTIVE_LOSSES:       ${MAX_CONSECUTIVE_LOSSES:-3}
+      COOLDOWN_PERIOD_MINUTES:      ${COOLDOWN_PERIOD_MINUTES:-60}
+      MAX_DAILY_DRAWDOWN_PCT:       ${MAX_DAILY_DRAWDOWN_PCT:-5.0}
+      MAX_OVERALL_DRAWDOWN_PCT:     ${MAX_OVERALL_DRAWDOWN_PCT:-20.0}
+      EMERGENCY_STOP:               ${EMERGENCY_STOP:-false}
+      ORDER_CONFIRM_TIMEOUT_S:      ${ORDER_CONFIRM_TIMEOUT_S:-15}
+      PARTIAL_FILL_TIMEOUT_S:       ${PARTIAL_FILL_TIMEOUT_S:-60}
+      RECONCILE_INTERVAL_S:         ${RECONCILE_INTERVAL_S:-60}
+    healthcheck:
+      test: ["CMD-SHELL", "redis-cli -h redis-broker get pm:heartbeat | grep -q 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 20s
+    networks:
+      - trading-net
+    logging:
+      driver: json-file
+      options: {max-size: "50m", max-file: "5"}
+
+networks:
+  trading-net:
+    driver: bridge
+
+volumes:
+  redis-data:

@@ -1,0 +1,5 @@
+redis==4.5.4
+python-binance==1.0.19
+python-dotenv==1.0.0
+websocket-client==1.7.0
+pandas==3.0.1

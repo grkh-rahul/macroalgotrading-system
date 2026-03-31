@@ -1,0 +1,13 @@
+cd exchange-gateway
+
+pip install -r requirements-test.txt
+
+# All tests
+pytest tests/ -v
+
+# Single file
+pytest tests/test_order_router.py -v
+
+# With coverage
+pip install pytest-cov
+pytest tests/ --cov=. --cov-report=term-missing

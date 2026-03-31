@@ -1,0 +1,6 @@
+redis
+requests
+urllib3
+redis
+binance-connector
+python-dotenv

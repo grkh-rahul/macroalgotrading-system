@@ -1,0 +1,156 @@
+# Rebuild, start and Check logs to see it working
+docker-compose build data-ingestor
+docker-compose up -d data-ingestor
+docker-compose logs -f data-ingestor
+
+# Monitor ALL candle data channels (recommended)
+docker exec -it macro-trading-redis redis-cli psubscribe "candle_data:*"
+
+# Or monitor specific symbol-timeframe combinations: 
+docker exec -it macro-trading-redis redis-cli subscribe "candle_data:BTCUSDT:1m"
+docker exec -it macro-trading-redis redis-cli subscribe "candle_data:BTCUSDT:15m"
+docker exec -it macro-trading-redis redis-cli subscribe "candle_data:BTCUSDT:1h"
+docker exec -it macro-trading-redis redis-cli subscribe "candle_data:ETHUSDT:1h"
+docker exec -it macro-trading-redis redis-cli subscribe "candle_data:SOLUSDT:5m"
+
+# Monitor everything (easiest)
+docker exec -it macro-trading-redis redis-cli psubscribe "*"
+
+# Monitor only candle-related channels
+docker exec -it macro-trading-redis redis-cli psubscribe "candle_data:*"
+
+# Monitor specific symbol
+docker exec -it macro-trading-redis redis-cli psubscribe "candle_data:BTCUSDT:*"
+
+
+# Build the strategy engine and Monitor the logs
+docker-compose build strategy-engine
+docker-compose up -d strategy-engine
+docker-compose logs -f strategy-engine
+
+# Subscribe to BTCUSDT 15m predictions
+docker exec -it macro-trading-redis redis-cli subscribe "ml_predictions:BTCUSDT:15m"
+
+# Subscribe to BTCUSDT 1m predictions  
+docker exec -it macro-trading-redis redis-cli subscribe "ml_predictions:BTCUSDT:1m"
+
+# Subscribe to all ML predictions
+docker exec -it macro-trading-redis redis-cli subscribe "ml_predictions_all"
+
+# Subscribe to multiple prediction channels at once
+docker exec -it macro-trading-redis redis-cli psubscribe "ml_predictions:*"
+
+
+# Build the portfolio manager
+docker-compose build portfolio-manager
+docker-compose up -d portfolio-manager
+docker-compose logs -f portfolio-manager
+
+# Subscribe to ALL trade signals
+docker exec -it macro-trading-redis redis-cli subscribe "trading_signals"
+
+# Subscribe to specific symbol trade signals (using pattern matching)
+docker exec -it macro-trading-redis redis-cli psubscribe "trading_signals"
+
+# Subscribe to portfolio health updates
+docker exec -it macro-trading-redis redis-cli subscribe "portfolio_health"
+
+# Subscribe to portfolio performance metrics
+docker exec -it macro-trading-redis redis-cli subscribe "portfolio_metrics"
+
+# Monitor ALL channels used by portfolio-manager
+docker exec -it macro-trading-redis redis-cli psubscribe "trading_signals" "portfolio_health" "portfolio_metrics"
+
+# Commands to test
+# BTCUSDT 1m LONG:
+docker exec -it macro-trading-redis redis-cli publish ml_predictions:BTCUSDT:1m "{\"symbol\": \"BTCUSDT\", \"timeframe\": \"1m\", \"prediction\": \"LONG\", \"confidence\": 0.85, \"meets_confidence_threshold\": 1, \"sl_distance_pct\": 1.5, \"session_id\": \"test_BTCUSDT_1m_001\", \"close\": 68500.5, \"precision_info\": {\"tick_size\": 0.1, \"step_size\": 0.001, \"price_precision\": 1, \"quantity_precision\": 3}}"
+
+BTCUSDT 15m SHORT:
+docker exec -it macro-trading-redis redis-cli publish ml_predictions:BTCUSDT:15m "{\"symbol\": \"BTCUSDT\", \"timeframe\": \"15m\", \"prediction\": \"SHORT\", \"confidence\": 0.82, \"meets_confidence_threshold\": 1, \"sl_distance_pct\": 1.8, \"session_id\": \"test_BTCUSDT_15m_001\", \"close\": 68450.0, \"precision_info\": {\"tick_size\": 0.1, \"step_size\": 0.001, \"price_precision\": 1, \"quantity_precision\": 3}}"
+
+# BTCUSDT 1m LONG partially filled
+docker exec -it macro-trading-redis redis-cli publish position_updates "{\"type\": \"position_partial_fill\", \"session_id\": \"test_BTCUSDT_1m_001\", \"symbol\": \"BTCUSDT\", \"timeframe\": \"1m\", \"filled_quantity\": 0.0005, \"timestamp\": \"2025-10-19T10:00:00Z\"}"
+
+# BTCUSDT 15m SHORT partially filled  
+docker exec -it macro-trading-redis redis-cli publish position_updates "{\"type\": \"position_partial_fill\", \"session_id\": \"test_BTCUSDT_15m_001\", \"symbol\": \"BTCUSDT\", \"timeframe\": \"15m\", \"filled_quantity\": 0.0005, \"timestamp\": \"2025-10-19T10:00:00Z\"}"
+
+# BTCUSDT 1m LONG fully filled
+docker exec -it macro-trading-redis redis-cli publish position_updates "{\"type\": \"position_filled\", \"session_id\": \"test_BTCUSDT_1m_001\", \"symbol\": \"BTCUSDT\", \"timeframe\": \"1m\", \"filled_quantity\": 0.001, \"timestamp\": \"2025-10-19T10:01:00Z\"}"
+
+# BTCUSDT 15m SHORT fully filled
+docker exec -it macro-trading-redis redis-cli publish position_updates "{\"type\": \"position_filled\", \"session_id\": \"test_BTCUSDT_15m_001\", \"symbol\": \"BTCUSDT\", \"timeframe\": \"15m\", \"filled_quantity\": 0.001, \"timestamp\": \"2025-10-19T10:01:00Z\"}"
+
+TAKE PROFIT HIT (Profit):
+# BTCUSDT 1m LONG - Take Profit Hit (Price went UP)
+docker exec -it macro-trading-redis redis-cli publish position_updates "{\"type\": \"position_closed\", \"session_id\": \"test_BTCUSDT_1m_001\", \"symbol\": \"BTCUSDT\", \"timeframe\": \"1m\", \"close_price\": 70200.0, \"close_type\": \"TAKE_PROFIT\", \"timestamp\": \"2025-10-19T10:05:00Z\"}"
+
+# BTCUSDT 15m SHORT - Take Profit Hit (Price went DOWN)  
+docker exec -it macro-trading-redis redis-cli publish position_updates "{\"type\": \"position_closed\", \"session_id\": \"test_BTCUSDT_15m_001\", \"symbol\": \"BTCUSDT\", \"timeframe\": \"15m\", \"close_price\": 66900.0, \"close_type\": \"TAKE_PROFIT\", \"timestamp\": \"2025-10-19T10:10:00Z\"}"
+
+STOP LOSS HIT (Loss):
+# BTCUSDT 1m LONG - Stop Loss Hit (Price went DOWN)
+docker exec -it macro-trading-redis redis-cli publish position_updates "{\"type\": \"position_closed\", \"session_id\": \"test_BTCUSDT_1m_001\", \"symbol\": \"BTCUSDT\", \"timeframe\": \"1m\", \"close_price\": 67472.99, \"close_type\": \"STOP_LOSS\", \"timestamp\": \"2025-10-19T10:03:00Z\"}"
+
+# BTCUSDT 15m SHORT - Stop Loss Hit (Price went UP)
+docker exec -it macro-trading-redis redis-cli publish position_updates "{\"type\": \"position_closed\", \"session_id\": \"test_BTCUSDT_15m_001\", \"symbol\": \"BTCUSDT\", \"timeframe\": \"15m\", \"close_price\": 69682.1, \"close_type\": \"STOP_LOSS\", \"timestamp\": \"2025-10-19T10:08:00Z\"}"
+
+MANUAL CLOSE (Break-even/Small Profit/Loss):
+# BTCUSDT 1m LONG - Manual Close (Small Profit)
+docker exec -it macro-trading-redis redis-cli publish position_updates "{\"type\": \"position_closed\", \"session_id\": \"test_BTCUSDT_1m_001\", \"symbol\": \"BTCUSDT\", \"timeframe\": \"1m\", \"close_price\": 68700.0, \"close_type\": \"MANUAL\", \"timestamp\": \"2025-10-19T10:06:00Z\"}"
+
+# BTCUSDT 15m SHORT - Manual Close (Small Loss)
+docker exec -it macro-trading-redis redis-cli publish position_updates "{\"type\": \"position_closed\", \"session_id\": \"test_BTCUSDT_15m_001\", \"symbol\": \"BTCUSDT\", \"timeframe\": \"15m\", \"close_price\": 68550.0, \"close_type\": \"MANUAL\", \"timestamp\": \"2025-10-19T10:07:00Z\"}"
+
+Order REJECTED by Exchange:
+# BTCUSDT 1m LONG - Order Rejected
+docker exec -it macro-trading-redis redis-cli publish position_updates "{\"type\": \"order_rejected\", \"session_id\": \"test_BTCUSDT_1m_001\", \"symbol\": \"BTCUSDT\", \"timeframe\": \"1m\", \"reason\": \"INSUFFICIENT_MARGIN\", \"timestamp\": \"2025-10-19T10:00:30Z\"}"
+
+# BTCUSDT 15m SHORT - Order Rejected
+docker exec -it macro-trading-redis redis-cli publish position_updates "{\"type\": \"order_rejected\", \"session_id\": \"test_BTCUSDT_15m_001\", \"symbol\": \"BTCUSDT\", \"timeframe\": \"15m\", \"reason\": \"PRICE_OUT_OF_RANGE\", \"timestamp\": \"2025-10-19T10:00:45Z\"}"
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+# Create the root models directory with subfolders
+New-Item -ItemType Directory -Force -Path "trained_models/BTCUSDT/cluster_0"
+New-Item -ItemType Directory -Force -Path "trained_models/BTCUSDT/cluster_1"
+New-Item -ItemType Directory -Force -Path "trained_models/BTCUSDT/cluster_2"
+
+New-Item -ItemType Directory -Force -Path "trained_models/ETHUSDT/cluster_0"
+New-Item -ItemType Directory -Force -Path "trained_models/ETHUSDT/cluster_1"
+New-Item -ItemType Directory -Force -Path "trained_models/ETHUSDT/cluster_2"
+
+New-Item -ItemType Directory -Force -Path "trained_models/shared"

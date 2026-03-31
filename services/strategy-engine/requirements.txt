@@ -1,0 +1,5 @@
+redis==4.5.4
+pandas==1.5.3
+numpy==1.24.3
+scikit-learn==1.7.1
+python-binance==1.0.19

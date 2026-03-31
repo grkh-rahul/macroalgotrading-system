@@ -1,0 +1,17 @@
+cd portfolio-manager
+
+# Install test deps (once)
+pip install -r requirements-test.txt
+
+# Run all tests
+pytest tests/ -v
+
+# Run a single file
+pytest tests/test_capital_manager.py -v
+
+# Run with coverage
+pip install pytest-cov
+pytest tests/ --cov=. --cov-report=term-missing
+
+# Run only a specific class
+pytest tests/test_circuit_breaker.py::TestPortfolioBreaker -v
